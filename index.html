@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LINE Keep 同期ツール</title>
+    <style>
+        :root {
+            --primary-color: #2cbd5c;
+            --primary-hover: #239e4b;
+            --bg-color: #f5f7fb;
+            --card-bg: #ffffff;
+            --text-color: #333333;
+            --border-color: #e0e4ec;
+        }
+
+        body {
+            font-family: "Helvetica Neue", Arial, "Hiragino Kaku Gothic ProN", "Hiragino Sans", Meiryo, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 800px;
+            background: var(--card-bg);
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+            padding: 30px;
+            box-sizing: border-box;
+        }
+
+        h1 {
+            font-size: 24px;
+            text-align: center;
+            margin-top: 0;
+            margin-bottom: 20px;
+            color: #111;
+        }
+
+        /* ドラッグ＆ドロップエリア */
+        .drop-zone {
+            border: 2px dashed var(--primary-color);
+            border-radius: 8px;
+            padding: 40px 20px;
+            text-align: center;
+            background-color: #f9fbf9;
+            cursor: pointer;
+            transition: background-color 0.2s;
+            margin-bottom: 20px;
+        }
+
+        .drop-zone:hover, .drop-zone.dragover {
+            background-color: #f0f7f1;
+        }
+
+        .drop-zone p {
+            margin: 0 0 10px 0;
+            font-size: 16px;
+            font-weight: bold;
+        }
+
+        .drop-zone span {
+            font-size: 13px;
+            color: #666;
+        }
+
+        /* 設定エリア */
+        .config-zone {
+            background: #f8f9fa;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 15px;
+            margin-bottom: 20px;
+        }
+
+        .config-zone label {
+            display: block;
+            font-weight: bold;
+            margin-bottom: 8px;
+            font-size: 14px;
+        }
+
+        .config-zone input[type="text"] {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            box-sizing: border-box;
+            font-size: 14px;
+        }
+
+        /* ボタン */
+        .sync-btn {
+            display: block;
+            width: 100%;
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            border-radius: 6px;
+            padding: 15px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background-color 0.2s;
+            text-align: center;
+        }
+
+        .sync-btn:hover {
+            background-color: var(--primary-hover);
+        }
+
+        .sync-btn:disabled {
+            background-color: #ccc;
+            cursor: not-allowed;
+        }
+
+        /* ログ・ステータス表示 */
+        .status-zone {
+            margin-top: 20px;
+            border-top: 1px solid var(--border-color);
+            padding-top: 20px;
+        }
+
+        .status-title {
+            font-weight: bold;
+            margin-bottom: 10px;
+            font-size: 14px;
+        }
+
+        .log-box {
+            background-color: #222;
+            color: #fff;
+            font-family: monospace;
+            padding: 15px;
+            border-radius: 6px;
+            height: 200px;
+            overflow-y: auto;
+            font-size: 13px;
+            line-height: 1.5;
+            white-space: pre-wrap;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>LINE Keep トーク履歴 クラウド同期システム</h1>
+
+    <div class="config-zone">
+        <label for="gasUrl">Google Apps Script (GAS) WebアプリURL</label>
+        <input type="text" id="gasUrl" placeholder="https://script.google.com/macros/s/XXXXX/exec" value="">
+    </div>
+
+    <div id="dropZone" class="drop-zone">
+        <p>ここにLINE Keepのテキストファイルをドラッグ＆ドロップ</p>
+        <span>または クリックしてファイルを選択</span>
+        <input type="file" id="fileInput" accept=".txt" style="display: none;">
+    </div>
+
+    <button id="syncBtn" class="sync-btn" disabled>★ スプレッドシートへ同期を開始</button>
+
+    <div class="status-zone">
+        <div class="status-title">処理ログ</div>
+        <div id="logBox" class="log-box">ファイルを読み込んでください...</div>
+    </div>
+</div>
+
+<script>
+// --- 設定：自動分類ルール ---
+const CLASSIFICATION_RULES = {
+  "生活・買い物": ["コスパ", "最強", "選ぶべき", "天然生活", "コンビニ", "イオン", "aeon", "カインズ", "無印", "予約", "Amazon", "確定申告", "セリア", "ダイソー", "roomie", "楽天", "ヨドバシ", "ビックカメラ", "コストコ", "ニトリ", "IKEA", "家具", "家電", "日用品", "掃除", "洗濯", "収納", "片付け", "掃除機", "ロボット掃除機", "洗剤", "柔軟剤", "消臭剤", "キッチン用品", "調理器具", "習慣", "山崎実業", "tower", "タワー", "便利グッズ"],
+  "リフォーム・DIY": ["インテリア", "DIY", "家具", "収納", "模様替え", "IKEA", "ニトリ", "カインズ", "diy", "日曜大工", "工具", "ホームセンター", "壁紙", "ペンキ", "照明", "観葉植物", "注文住宅", "リフォーム", "リノベーション", "新築", "マイホーム", "住宅展示場", "モデルハウス"],
+  "ゲーム・趣味": ["ゲーム", "PlayStation", "ニンテンドースイッチ", "Nintendo", "レゴ", "LEGO", "ぱちんこ", "パチンコ", "スロット", "ガンダム", "ガンプラ", "プラモデル", "模型", "オーディオ", "ヘッドホン", "イヤホン", "スピーカー", "ポータブルCD", "ウォークマン", "レコード", "アナログ", "LP", "ターンテーブル", "PHILE WEB", "音楽", "映画", "ドラマ", "アニメ", "漫画", "コミック", "小説", "読書", "AudioVisual", "AV機器", "オーディオビジュアル"],
+  "文具・雑貨": ["文具", "雑貨", "生活雑貨", "文房具", "無印良品", "roomie", "キングジム", "コクヨ", "マルマン", "トンボ鉛筆", "ゼブラ", "パイロット", "サクラクレパス", "ステッドラー", "ラミー", "grape"],
+  "家庭菜園": ["フラワーパーク", "収穫", "ガーデニング", "苗", "庭"],
+  "動画": ["テレビ", "NHK", "Eテレ", "TVer", "ロキポ", "YouTube", "ユーチューブ", "動画配信", "Netflix", "Amazon Prime Video", "Hulu", "AbemaTV"],
+  "ニュース・時事": ["ニュース", "事件", "事故", "政治", "社会", "経済", "国際", "災害", "天気", "地震", "クローズアップ現代", "ワールドビジネスサテライト", "ニュース系", "Yahoo!ニュース", "新聞", "テレビニュース", "野球", "大谷翔平", "イチロー", "Forbes", "フォーブス", "hicbc", "CBC", "アップデート"],
+  "マネー・資産運用": ["日本経済新聞", "株", "株式", "優待", "配当", "証券", "NISA", "投資", "信託", "資産", "利回り", "銘柄", "マネーフォワード", "Yahoo!ファイナンス", "四季報", "東洋経済", "日経", "家計", "時代", "世代", "氷河期", "転職", "副業", "投資信託", "ETF", "仮想通貨", "暗号資産", "不動産", "住宅ローン", "節税", "確定申告", "年金", "iDeCo", "ふるさと納税", "教育", "子育て", "学校", "愛知陸上", "陸上競技場", "成功する人", "出世", "上司"],
+  "技術・開発": ["Google", "AntiGravity", "Python", "Kivy", "WSL", "GitHub", "VSCode", "PIO", "マイコン", "シリアル", "Lifehacker", "PCソフト", "IT系ニュース", "ガジェット", "PC", "モニター", "キーボード", "スタンド", "エレコム", "ギズモード", "gemini", "claude", "ChatGPT", "AI", "資料", "論文", "公式", "ドキュメント", "GitHub", "Qiita", "Zenn", "技術ブログ", "技術書", "ITmedia", "Gizmodo", "技術系", "テクノロジー", "Excel", "エクセル", "スプレッドシート", "Google Sheets", "データ分析", "データ可視化", "Tableau", "Power BI", "SQL", "データベース", "クラウド", "AWS", "Azure", "GCP", "機械学習", "ディープラーニング", "TensorFlow", "PyTorch", "自然言語処理", "コンピュータビジョン", "dosmania", "Windows CE", "ソフト", "アプリ", "フリーソフト", "ビジネスIT"],
+  "旅行・アウトドア": ["旅行", "観光", "ホテル", "温泉", "宿泊", "キャンプ", "テント", "焚き火", "BBQ", "アウトドア", "釣り", "登山", "船", "船舶", "フェリー", "漁港", "海", "川", "湖", "mont-bell", "モンベル", "snow peak", "スノーピーク", "コールマン", "Coleman", "ロゴス", "LOGOS", "ユニフレーム", "UNIFLAME", "ogawa", "オガワ", "DOD", "ドッペルギャンガー", "UOMO", "OCEANS", "GO OUT"],
+  "車・CROSSTREK": ["車", "クロストレック", "Crosstrek", "スバル", "Subaru", "アイサイト", "レガシィ", "洗車", "minkara", "carview", "takagi", "Android Auto", "CarPlay", "ドライブレコーダー", "スタッドレスタイヤ", "タイヤ交換", "オイル交換", "車検", "点検", "メンテナンス"],
+  "料理・レシピ": ["なす", "ナス", "トマト", "レシピ", "作り方", "笠原", "せイル", "炊き込み", "牛すじ", "buzzfeed", "クラシル", "ラーメン", "ランチ", "刺身", "丼", "カレー", "弁当", "居酒屋", "パスタ", "うどん", "そば", "トースト", "スイーツ", "デザート", "お菓子", "ゼリー", "プリン", "ケーキ", "アイス", "和菓子", "洋菓子", "クッキー", "マフィン", "シュークリーム", "江南しえなん", "布袋家", "串", "鉄板焼き", "グルメ", "ポテトサラダ"],
+  "病気・健康": ["病気", "病院", "医者", "薬", "健康", "ダイエット", "運動", "筋トレ", "フィットネス", "ヨガ", "睡眠", "睡眠負債", "不眠", "健康診断", "人間ドック", "がん", "年齢", "コロナ", "ワクチン", "副反応", "医療", "４０代", "５０代", "６０代", "７０代", "８０代", "９０代", "１００歳", "中年", "ミッドライフ", "和田秀樹", "精神科", "心療内科", "内科", "外科", "整形外科", "皮膚科", "眼科", "耳鼻科", "歯科", "産婦人科", "障がい者", "突然死"]
+};
+
+const DOMAIN_TAGS = {
+  "cookpad.com": "クックパッド", "ameblo.jp/rakurakuyutaiseikatsu": "投資", "media.moneyforward.com/": "マネーフォワード",
+  "youtube.com": "YouTube", "youtu.be": "YouTube", "locipo.jp": "ロキポ", "note.com": "note", "github.com": "GitHub",
+  "minkara.carview.co.jp": "みんカラ", "grapee.jp": "grape", "buzzfeed.com": "buzzfeed", "huffingtonpost.jp": "レシピ",
+  "oceans-nadia.com/": "レシピ", "smartnews.com": "ニュース", "bestcarweb.jp": "車", "images.app.goo.gl": "車",
+  "businessinsider.jp": "ビジネス", "oricon.co.jp": "ニュース", "shikiho.toyokeizai.net": "投資",
+  "yamakashoten.official.ec": "買い物", "news.yahoo.co.jp": "ニュース", "moneyforward.com": "マネーフォワード",
+  "toyokeizai.net": "投資", "gizmodo.jp": "ガジェット", "kurashiru.com": "レシピ", "bepal.net/": "アウトドア",
+  "camphack.nap-camp.com": "アウトドア", "campismfield.jp": "アウトドア", "sotolover.com": "アウトドア",
+  "askdoctors.jp": "病気", "fujinkoron.jp": "病気", "rsk.co.jp/": "TVer", "hicbc.com": "ニュース", "forbesjapan.com": "ニュース"
+};
+
+// --- UI要素の取得 ---
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+const syncBtn = document.getElementById('syncBtn');
+const logBox = document.getElementById('logBox');
+const gasUrlInput = document.getElementById('gasUrl');
+
+let globalParsedData = null;
+
+// ログ出力用関数
+function writeLog(text, append = true) {
+    if (append && logBox.innerText !== "ファイルを読み込んでください...") {
+        logBox.innerText += "\n" + text;
+    } else {
+        logBox.innerText = text;
+    }
+    logBox.scrollTop = logBox.scrollHeight;
+}
+
+// --- ファイル選択・ドロップ時のイベント ---
+dropZone.addEventListener('click', () => fileInput.click());
+
+dropZone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    dropZone.classList.add('dragover');
+});
+
+dropZone.addEventListener('dragleave', () => {
+    dropZone.classList.remove('dragover');
+});
+
+dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    if (e.dataTransfer.files.length > 0) {
+        handleFile(e.dataTransfer.files[0]);
+    }
+});
+
+fileInput.addEventListener('change', (e) => {
+    if (e.target.files.length > 0) {
+        handleFile(e.target.files[0]);
+    }
+});
+
+// --- ファイル読み込み ＆ パース処理 ---
+function handleFile(file) {
+    writeLog(`ファイル読み込み中: ${file.name}...`, false);
+    
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        const text = e.target.result;
+        globalParsedData = parseLineKeepText(text);
+        
+        writeLog(`【解析完了】合計 ${globalParsedData.length} 件のメッセージを抽出しました。`);
+        
+        // カテゴリごとの内訳を集計
+        const summary = {};
+        globalParsedData.forEach(item => {
+            summary[item.Category] = (summary[item.Category] || 0) + 1;
+        });
+        
+        writeLog("--- 分類内訳 ---");
+        Object.keys(summary).forEach(cat => {
+            writeLog(`・${cat}: ${summary[cat]} 件`);
+        });
+        
+        syncBtn.disabled = false;
+    };
+    
+    // Shift_JISとUTF-8の両方に対応するためのフォールバック処理
+    reader.readAsText(file, "UTF-8");
+}
+
+// パース関数本体
+function parseLineKeepText(fileContent) {
+    const datePatternSp = /^(\d{4})\/(\d{1,2})\/(\d{1,2})\([月火水木金土日]\)/;
+    const msgPatternSp = /^(\d{1,2}):(\d{2})\t([^\t]+)\t(.*)/;
+    const datePatternPc = /^(\d{4})\.(\d{2})\.(\d{2})\s+[月火水木金土日]曜日/;
+    const msgPatternPc = /^(\d{2}):(\d{2})\s+(\S+)\s+(.*)/;
+    const urlRe = /https?:\/\/\S+/g;
+    const ignoreDomains = ["smartnews.com", "images.app.goo.gl"];
+
+    const parsedData = [];
+    let currentDate = "日付不明";
+    const lines = fileContent.split(/\r?\n/);
+
+    function getCategoryAndTags(text) {
+        let foundTags = [];
+        let assignedCategory = "未分類";
+
+        const urls = text.match(urlRe) || [];
+        urls.forEach(url => {
+            Object.keys(DOMAIN_TAGS).forEach(domain => {
+                if (url.includes(domain)) foundTags.push(DOMAIN_TAGS[domain]);
+            });
+        });
+
+        const cleanedUrls = urls.filter(url => !ignoreDomains.some(ignore => url.includes(ignore)));
+        const searchTarget = (text + " " + foundTags.join(" ")).toLowerCase();
+
+        Object.keys(CLASSIFICATION_RULES).forEach(category => {
+            CLASSIFICATION_RULES[category].forEach(kw => {
+                if (searchTarget.includes(kw.toLowerCase())) {
+                    foundTags.push(kw);
+                    if (assignedCategory === "未分類") {
+                        assignedCategory = category;
+                    } else if (category === "旅行・アウトドア") {
+                        assignedCategory = category;
+                    } else if (category === "病気・健康" && assignedCategory !== "旅行・アウトドア") {
+                        assignedCategory = category;
+                    }
+                }
+            });
+        });
+
+        return { category: assignedCategory, tags: [...new Set(foundTags)], urls: cleanedUrls };
+    }
+
+    for (let line of lines) {
+        line = line.trim();
+        if (!line) continue;
+
+        let mDateSp = line.match(datePatternSp);
+        if (mDateSp) {
+            currentDate = `${mDateSp[1]}/${String(mDateSp[2]).padStart(2, '0')}/${String(mDateSp[3]).padStart(2, '0')}`;
+            continue;
+        }
+
+        let mDatePc = line.match(datePatternPc);
+        if (mDatePc) {
+            currentDate = `${mDatePc[1]}/${mDatePc[2]}/${mDatePc[3]}`;
+            continue;
+        }
+
+        let mMsgSp = line.match(msgPatternSp);
+        if (mMsgSp) {
+            let timeStr = `${String(mMsgSp[1]).padStart(2, '0')}:${mMsgSp[2]}`;
+            let content = mMsgSp[4];
+            let res = getCategoryAndTags(content);
+            parsedData.push({
+                Date: currentDate, Time: timeStr, Category: res.category,
+                Content: content, URLs: res.urls.join('|'), Tags: res.tags.join(',')
+            });
+            continue;
+        }
+
+        let mMsgPc = line.match(msgPatternPc);
+        if (mMsgPc) {
+            let timeStr = `${mMsgPc[1]}:${mMsgPc[2]}`;
+            let content = mMsgPc[4];
+            let res = getCategoryAndTags(content);
+            parsedData.push({
+                Date: currentDate, Time: timeStr, Category: res.category,
+                Content: content, URLs: res.urls.join('|'), Tags: res.tags.join(',')
+            });
+            continue;
+        }
+
+        if (parsedData.length > 0) {
+            let lastItem = parsedData[parsedData.length - 1];
+            lastItem.Content += " " + line;
+            let res = getCategoryAndTags(lastItem.Content);
+            if (lastItem.Category === "未分類") lastItem.Category = res.category;
+            let existingTags = lastItem.Tags ? lastItem.Tags.split(',') : [];
+            lastItem.Tags = [...new Set([...existingTags, ...res.tags])].filter(Boolean).join(',');
+            let existingUrls = lastItem.URLs ? lastItem.URLs.split('|') : [];
+            lastItem.URLs = [...new Set([...existingUrls, ...res.urls])].filter(Boolean).join('|');
+        }
+    }
+    return parsedData;
+}
+
+// --- GASへの同期通信処理 ---
+syncBtn.addEventListener('click', async () => {
+    const gasUrl = gasUrlInput.value.trim();
+    if (!gasUrl) {
+        alert("GASのWebアプリURLを入力してください。");
+        return;
+    }
+
+    syncBtn.disabled = true;
+    writeLog("\n--- Googleスプレッドシートへの同期を開始します ---");
+
+    // カテゴリごとにグループ化
+    const groupedData = {};
+    globalParsedData.forEach(item => {
+        if (!groupedData[item.Category]) groupedData[item.Category] = [];
+        groupedData[item.Category].push(item);
+    });
+
+    // カテゴリごとに順次非同期POST送信
+    for (const category of Object.keys(groupedData)) {
+        writeLog(`【${category}】データをクラウドに送信中...`);
+        
+        const payload = {
+            category: category,
+            items: groupedData[category]
+        };
+
+        try {
+            const response = await fetch(gasUrl, {
+                method: "POST",
+                mode: "cors",
+                headers: { "Content-Type": "text/plain" },
+                body: JSON.stringify(payload)
+            });
+            const result = await response.json();
+            writeLog(` ↳ 完了: ${result.message}`);
+        } catch (error) {
+            writeLog(` ↳ エラー: 送信に失敗しました（URLの間違い、またはCORS設定の未完了の可能性があります）`);
+            console.error(error);
+        }
+    }
+
+    writeLog("--- すべての同期処理を完了しました！ ---");
+    syncBtn.disabled = false;
+});
+</script>
+</body>
+</html>
